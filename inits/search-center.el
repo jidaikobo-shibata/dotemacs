@@ -703,7 +703,8 @@
          (end (if mark-active (region-end)))
          (strings (if mark-active
                       (buffer-substring-no-properties beg end)
-                    (read-string (concat mode " word: ") "")))
+                    (my/read-string-cancel-on-focus-out
+                     (concat mode " word: ") "")))
          (target (if (string= mode "search")
                      sc/search-str-buffer
                    sc/replace-str-buffer)))
