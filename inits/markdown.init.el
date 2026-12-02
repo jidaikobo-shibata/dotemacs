@@ -394,6 +394,9 @@ If no region is active, insert the asterisks at the cursor position and place th
 
 (setq auto-mode-alist (cons '("\\.md\\'" . md-mode) auto-mode-alist))
 
+;; Use the initial scratch buffer as a throwaway Markdown note.
+(setq initial-major-mode 'text-mode)
+
 (defun my-md-enable-for-note (&optional buffer)
   "Enable Markdown editing for ordinary notes after major mode selection."
   (with-current-buffer (or buffer (current-buffer))
@@ -406,7 +409,8 @@ If no region is active, insert the asterisks at the cursor position and place th
                         (save-excursion
                           (goto-char (point-min))
                           (not (search-forward "\0" nil t))))
-                 (not (string-match-p "\\`[ *]" (buffer-name)))))
+                 (or (equal (buffer-name) "*scratch*")
+                     (not (string-match-p "\\`[ *]" (buffer-name))))))
       ;; generic-x treats a leading Markdown heading as a comment.
       (when (eq major-mode 'default-generic-mode) (fundamental-mode))
       (md-mode 1))))

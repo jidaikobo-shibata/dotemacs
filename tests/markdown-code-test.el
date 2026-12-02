@@ -92,3 +92,22 @@
                       (should (eq (my-md-test-face "code") 'my-md-inline-code-face))))
                 (kill-buffer (current-buffer))))))
       (delete-directory dir t))))
+
+(ert-deftest my-md-scratch-note ()
+  ;; Use the same initialization path as a newly created scratch buffer.
+  (with-current-buffer (get-buffer-create "*scratch*")
+    (set-buffer-major-mode (current-buffer))
+    (should (eq major-mode 'text-mode))
+    (should md-mode)
+    (should-not buffer-file-name)
+    (should (eq (key-binding (kbd "s-M-2")) 'my-insert-markdown-h2))
+    (save-excursion
+      (goto-char (point-max))
+      (let ((start (point)))
+        (unwind-protect
+            (progn
+              (insert "\n# Scratch heading\n`scratch code`")
+              (font-lock-ensure start (point-max))
+              (should (eq (get-text-property (1- (point-max)) 'face)
+                          'my-md-inline-code-face)))
+          (delete-region start (point-max)))))))
