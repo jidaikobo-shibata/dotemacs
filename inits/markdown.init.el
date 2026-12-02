@@ -258,27 +258,104 @@ If no region is active, insert the asterisks at the cursor position and place th
       (insert asterisks asterisks)
       (backward-char level))))
 
-;; コードブロックのカラーリング
+(defface my-md-inline-code-face '((t :inherit font-lock-constant-face))
+  "Inline code in Markdown.")
+(defface my-md-code-block-face '((t :inherit font-lock-constant-face))
+  "Block code in Markdown.")
 
-(defun my-md-syntax-propertize (start end)
-  (goto-char start)
-  (funcall
-   (syntax-propertize-rules
-    ;; 行頭のフェンス（バッククォート3つ）“だけ”を文字列フェンスにする
-    ("^\\(```\\)"
-     (1 (ignore
-         (put-text-property
-          (match-beginning 1)
-          (match-end 1)
-          'syntax-table (string-to-syntax "|"))))))
-   start end))
-(add-hook 'md-mode-hook
-          (lambda ()
-            (setq-local syntax-propertize-function
-                        #'my-md-syntax-propertize)
-            (face-remap-add-relative
-             'font-lock-string-face
-             'font-lock-constant-face)))
+(defconst my-md-fence-regexp "^ \\{0,3\\}\\(`\\{3,\\}\\|~\\{3,\\}\\)\\(.*\\)$")
+
+(defun my-md-opening-fence ()
+  "Return the opening fence at point, if valid."
+  (when (looking-at my-md-fence-regexp)
+    (let ((run (match-string-no-properties 1))
+          (info (match-string-no-properties 2)))
+      (unless (and (eq (aref run 0) ?`) (string-match-p "`" info)) run))))
+
+(defun my-md-inline-ranges (start end)
+  "Find code spans in one paragraph, pairing equal-length delimiter runs."
+  (save-excursion
+    (goto-char start)
+    (let ((closers (make-hash-table :test 'eql)) runs ranges)
+      ;; Index runs backwards so an unmatched opener costs no extra scan.
+      (while (re-search-forward "`+" end t)
+        (push (cons (match-beginning 0) (point)) runs))
+      (let (pairs)
+        (dolist (run runs)
+          (goto-char (car run))
+          (let* ((width (- (cdr run) (car run)))
+                 (escaped (cl-oddp (- (skip-chars-backward "\\\\" start))))
+                 (open (+ (car run) (if escaped 1 0)))
+                 (close (gethash (- (cdr run) open) closers)))
+            (when close (push (list open close 'my-md-inline-code-face) pairs))
+            (puthash width (cdr run) closers)))
+        (dolist (pair pairs)
+          (when (>= (car pair) start)
+            (push pair ranges)
+            (setq start (cadr pair)))))
+      (nreverse ranges))))
+
+(defun my-md-code-ranges ()
+  "Collect ordered code ranges in the current buffer."
+  (save-excursion
+    (goto-char (point-min))
+    (let (ranges paragraph fence)
+      (cl-labels ((finish-paragraph ()
+                    (when paragraph
+                      (dolist (span (my-md-inline-ranges paragraph (point)))
+                        (push span ranges))
+                      (setq paragraph nil))))
+        (while (not (eobp))
+          (cond
+           ((setq fence (my-md-opening-fence))
+            (finish-paragraph)
+            (let ((start (point)))
+              (forward-line 1)
+              (unless (re-search-forward
+                       (format "^ \\{0,3\\}%c\\{%d,\\}[ \t]*$"
+                               (aref fence 0) (length fence)) nil t)
+                (goto-char (point-max)))
+              (push (list start (point) 'my-md-code-block-face) ranges)
+              (forward-line 1)))
+           ((looking-at "[ \t]*$") (finish-paragraph) (forward-line 1))
+           ((and (null paragraph) (looking-at " \\{4\\}\\| \\{0,3\\}\t"))
+            (push (list (point) (line-end-position) 'my-md-code-block-face) ranges)
+            (forward-line 1))
+           ((looking-at " \\{0,3\\}#\\{1,6\\}\\(?:[ \t]\\|$\\)")
+            (finish-paragraph)
+            (dolist (span (my-md-inline-ranges (point) (line-end-position)))
+              (push span ranges))
+            (forward-line 1))
+           (t (unless paragraph (setq paragraph (point))) (forward-line 1))))
+        (finish-paragraph))
+      (vconcat (nreverse ranges)))))
+
+(defvar-local my-md-code-cache nil)
+(defvar-local my-md-code-face nil)
+
+(defun my-md-match-code (limit)
+  "Match the next code range, clipped to the current fontification region."
+  (let ((tick (buffer-chars-modified-tick)))
+    (unless (eq tick (car my-md-code-cache))
+      (setq my-md-code-cache
+            (cons tick (save-restriction (widen) (my-md-code-ranges))))))
+  (let* ((ranges (cdr my-md-code-cache)) (low 0) (high (length ranges)))
+    (while (< low high)
+      (let ((mid (/ (+ low high) 2)))
+        (if (<= (cadr (aref ranges mid)) (point))
+            (setq low (1+ mid))
+          (setq high mid))))
+    (when (< low (length ranges))
+      (pcase-let ((`(,start ,end ,face) (aref ranges low)))
+        (when (< (max start (point)) limit)
+          (set-match-data (list (max start (point)) (min limit end)))
+          (setq my-md-code-face face)
+          (goto-char (match-end 0))
+          t)))))
+
+(defun my-md-refontify-region (_beg _end _old-length)
+  "A changed delimiter can affect either end of the document."
+  (cons (point-min) (point-max)))
 
 ;; カラーリング
 
@@ -286,38 +363,34 @@ If no region is active, insert the asterisks at the cursor position and place th
   '((t :foreground "orange red" :weight bold))
   "Face for strong headings in md-mode.")
 
-(add-hook 'md-mode-hook
+(defconst my-md-font-lock-keywords
+  '(("^[ \t]*[-=]\\{3,\\}$" . 'font-lock-comment-face)
+    ("\\[\\([^]]+\\)\\](\\([^)]*\\))" . 'font-lock-type-face)
+    ("\\*\\*\\*\\(.*?\\)\\*\\*\\*" . 'font-lock-warning-face)
+    ("\\*\\*\\(.*?\\)\\*\\*" . 'font-lock-warning-face)
+    ("\\*\\(.*?\\)\\*" . 'font-lock-variable-name-face)
+    ("^[ \t]*[-+*] " . 'font-lock-builtin-face)
+    ("^# .+" . 'font-lock-function-name-face)
+    ("^## .+" . 'my-strong-heading-face)
+    ("^### .+" . 'font-lock-keyword-face)
+    ("^#### .+" . 'font-lock-variable-name-face)
+    ("^##### .+" . 'font-lock-string-face)
+    ("^###### .+" . 'font-lock-constant-face)
+    (my-md-match-code (0 my-md-code-face t))))
 
-          (lambda ()
-            ;; 見出しのスタイル (それぞれのレベルに色を設定)
-            (font-lock-add-keywords nil
-                                    '(("^# .+" . 'font-lock-function-name-face)
-                                      ("^## .+" . 'my-strong-heading-face)  ; 強い色に変更
-                                      ("^### .+" . 'font-lock-keyword-face)
-                                      ("^#### .+" . 'font-lock-variable-name-face) ; 弱めの色に変更
-                                      ("^##### .+" . 'font-lock-string-face)
-                                      ("^###### .+" . 'font-lock-constant-face)))
-            ;; リスト項目（`-` または `+` で始まる行）
-            (font-lock-add-keywords nil
-                                    '(("^[ \t]*[-+*] " . 'font-lock-builtin-face)))
-            ;; インラインコード (`code`)
-            (font-lock-add-keywords nil
-                                    '(("\\(`[^`\n]+`\\)" . 'font-lock-constant-face)))
-            ;; コードブロック (```で囲まれた部分)
-            ;; (font-lock-add-keywords nil
-            ;;                         '(("```[a-zA-Z]*\n\\(.\\|\n\\)*?```" . 'font-lock-constant-face)))
+(defun my-md-configure-font-lock ()
+  (if md-mode
+      (progn
+        (font-lock-add-keywords nil my-md-font-lock-keywords 'append)
+        (add-function :override (local 'font-lock-extend-after-change-region-function)
+                      #'my-md-refontify-region))
+    (font-lock-remove-keywords nil my-md-font-lock-keywords)
+    (remove-function (local 'font-lock-extend-after-change-region-function)
+                     #'my-md-refontify-region)
+    (setq my-md-code-cache nil))
+  (font-lock-flush))
 
-            ;; 強調 (**bold** や *italic*)
-            (font-lock-add-keywords nil
-                                    '(("\\*\\*\\*\\(.*?\\)\\*\\*\\*" . 'font-lock-warning-face)
-                                      ("\\*\\*\\(.*?\\)\\*\\*" . 'font-lock-warning-face)
-                                      ("\\*\\(.*?\\)\\*" . 'font-lock-variable-name-face)))
-            ;; リンク
-            (font-lock-add-keywords nil
-                                    '(("\\[\\([^]]+\\)\\](\\([^)]*\\))" . 'font-lock-type-face)))
-            ;; 水平線
-            (font-lock-add-keywords nil
-                                    '(("^[ \t]*[-=]\\{3,\\}$" . 'font-lock-comment-face)))))
+(add-hook 'md-mode-hook #'my-md-configure-font-lock)
 
 (setq auto-mode-alist (cons '("\\.md\\'" . md-mode) auto-mode-alist))
 
