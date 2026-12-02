@@ -58,3 +58,37 @@
     (md-mode 1)
     (font-lock-ensure)
     (should (eq (my-md-test-face "code") 'my-md-inline-code-face))))
+
+(ert-deftest my-md-default-for-new-notes ()
+  (require 'editor-tabs.init)
+  (save-window-excursion
+    (dolist (open (list #'my/editor-tabs-new
+                        (lambda () (switch-to-buffer (generate-new-buffer-name "memo")))))
+      (funcall open)
+      (unwind-protect
+          (progn
+            (should md-mode)
+            (call-interactively (key-binding (kbd "s-M-2")))
+            (should (equal (buffer-string) "## ")))
+        (set-buffer-modified-p nil)
+        (kill-buffer (current-buffer))))))
+
+(ert-deftest my-md-default-by-file ()
+  (let ((dir (make-temp-file "md-note-" t)))
+    (unwind-protect
+        (dolist (case '(("memo.txt" t) ("memo" t) ("memo.md" t)
+                        ("page.html" nil) ("code.php" nil) ("app.js" nil)
+                        ("init.el" nil) ("Makefile" nil) ("data" nil)))
+          (let ((file (expand-file-name (car case) dir)))
+            (with-temp-file file
+              (insert (if (equal (car case) "data") "x\0y" "# title\n`code`")))
+            (with-current-buffer (find-file-noselect file)
+              (unwind-protect
+                  (progn
+                    (should (eq (and md-mode t) (cadr case)))
+                    (when md-mode
+                      (font-lock-ensure)
+                      (should (eq (my-md-test-face "title") 'font-lock-function-name-face))
+                      (should (eq (my-md-test-face "code") 'my-md-inline-code-face))))
+                (kill-buffer (current-buffer))))))
+      (delete-directory dir t))))

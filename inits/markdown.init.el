@@ -381,7 +381,7 @@ If no region is active, insert the asterisks at the cursor position and place th
 (defun my-md-configure-font-lock ()
   (if md-mode
       (progn
-        (font-lock-add-keywords nil my-md-font-lock-keywords 'append)
+        (font-lock-add-keywords nil my-md-font-lock-keywords)
         (add-function :override (local 'font-lock-extend-after-change-region-function)
                       #'my-md-refontify-region))
     (font-lock-remove-keywords nil my-md-font-lock-keywords)
@@ -393,6 +393,29 @@ If no region is active, insert the asterisks at the cursor position and place th
 (add-hook 'md-mode-hook #'my-md-configure-font-lock)
 
 (setq auto-mode-alist (cons '("\\.md\\'" . md-mode) auto-mode-alist))
+
+(defun my-md-enable-for-note (&optional buffer)
+  "Enable Markdown editing for ordinary notes after major mode selection."
+  (with-current-buffer (or buffer (current-buffer))
+    (when (and (not md-mode)
+               (memq major-mode '(fundamental-mode text-mode default-generic-mode))
+               (not (minibufferp))
+               (if buffer-file-name
+                   (and (member (downcase (or (file-name-extension buffer-file-name) ""))
+                                '("" "txt" "md"))
+                        (save-excursion
+                          (goto-char (point-min))
+                          (not (search-forward "\0" nil t))))
+                 (not (string-match-p "\\`[ *]" (buffer-name)))))
+      ;; generic-x treats a leading Markdown heading as a comment.
+      (when (eq major-mode 'default-generic-mode) (fundamental-mode))
+      (md-mode 1))))
+
+;; File visitors have selected the language by this point.  New editor tabs
+;; explicitly call text-mode; C-x b initializes its new buffer separately.
+(add-hook 'find-file-hook #'my-md-enable-for-note 90)
+(add-hook 'text-mode-hook #'my-md-enable-for-note 90)
+(advice-add 'set-buffer-major-mode :after #'my-md-enable-for-note)
 
 ;;; ------------------------------------------------------------
 ;;; provides
