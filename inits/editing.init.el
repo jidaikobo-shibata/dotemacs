@@ -171,6 +171,7 @@ Otherwise indent left by one tab stop, as before."
 (declare-function smartrep-define-key "smartrep")
 
 (when my/multiple-cursors-available
+  (require 'multiple-cursors-display)
   (define-key mc/keymap (kbd "<return>")
     (lambda () (interactive) (insert (char-to-string 10))))
 

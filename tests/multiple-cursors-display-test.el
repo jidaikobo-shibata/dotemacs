@@ -1,0 +1,90 @@
+;;; multiple-cursors-display-test.el --- Fake bar display tests -*- lexical-binding: t; -*-
+(require 'ert)
+(require 'cl-lib)
+(require 'package)
+(package-initialize)
+(add-to-list 'load-path (expand-file-name "../inits" (file-name-directory load-file-name)))
+(require 'multiple-cursors-display)
+
+(defmacro my/mc-display-test-with-graphics (&rest body)
+  `(with-temp-buffer
+     (let ((cursor-type 'bar)
+           (mc/match-cursor-style t)
+           (my/mc-compact-bar-cursors t))
+       (cl-letf (((symbol-function 'display-graphic-p) (lambda (&rest _) t))
+                 ((symbol-function 'char-displayable-p) (lambda (&rest _) t))
+                 ((symbol-function 'string-pixel-width) (lambda (_) 10)))
+         ,@body))))
+
+(ert-deftest mc-display-composes-without-changing-text ()
+  (my/mc-display-test-with-graphics
+   (insert ";; a")
+   (goto-char 2)
+   (let* ((before (buffer-string))
+          (overlay (mc/make-cursor-overlay-inline (point)))
+          (display (overlay-get overlay 'display)))
+     (should-not (overlay-get overlay 'before-string))
+     (should (equal (substring-no-properties display) ";"))
+     (should (get-text-property 0 'composition display))
+     (should (equal (buffer-string) before))
+     (should-not (get-text-property 2 'composition)))))
+
+(ert-deftest mc-display-keeps-ordinary-cursor-styles ()
+  (my/mc-display-test-with-graphics
+   (insert "a")
+   (goto-char 1)
+   (let ((cursor-type 'box))
+     (let ((overlay (mc/make-cursor-overlay-inline (point))))
+       (should (eq (overlay-get overlay 'face) 'mc/cursor-face))
+       (should-not (overlay-get overlay 'display))))))
+
+(ert-deftest mc-display-special-text-uses-pixel-bar ()
+  (my/mc-display-test-with-graphics
+   (insert "\ta")
+   (goto-char 1)
+   (let ((overlay (mc/make-cursor-overlay-inline (point))))
+     (should-not (overlay-get overlay 'display))
+     (should (equal (get-text-property 0 'display (overlay-get overlay 'before-string))
+                    '(space :width (1)))))
+   (goto-char (point-max))
+   (let ((overlay (mc/make-cursor-overlay-at-eol (point))))
+     (should (equal (get-text-property 0 'display (overlay-get overlay 'before-string))
+                    '(space :width (1)))))))
+
+(ert-deftest mc-display-different-width-uses-pixel-bar ()
+  (my/mc-display-test-with-graphics
+   (insert "a")
+   (goto-char 1)
+   (cl-letf (((symbol-function 'string-pixel-width)
+              (lambda (s) (if (get-text-property 0 'composition s) 11 10))))
+     (let ((overlay (mc/make-cursor-overlay-inline (point))))
+       (should-not (overlay-get overlay 'display))
+       (should (equal (get-text-property 0 'display (overlay-get overlay 'before-string))
+                      '(space :width (1))))))))
+
+(ert-deftest mc-display-existing-display-is-not-replaced ()
+  (my/mc-display-test-with-graphics
+   (insert (propertize "a" 'display "visible"))
+   (goto-char 1)
+   (let ((overlay (mc/make-cursor-overlay-inline (point))))
+     (should-not (overlay-get overlay 'display))
+     (should (equal (get-char-property (point) 'display) "visible")))))
+
+(ert-deftest mc-display-invalidates-on-buffer-change ()
+  (my/mc-display-test-with-graphics
+   (insert "ab")
+   (goto-char 1)
+   (let ((overlay (mc/make-cursor-overlay-inline (point))))
+     (should (overlay-get overlay 'display))
+     (delete-char 1)
+     (should-not (overlay-get overlay 'display))
+     (should (equal (buffer-string) "b")))))
+
+(ert-deftest mc-display-can-be-disabled ()
+  (my/mc-display-test-with-graphics
+   (insert "a")
+   (goto-char 1)
+   (let ((my/mc-compact-bar-cursors nil))
+     (let ((overlay (mc/make-cursor-overlay-inline (point))))
+       (should-not (overlay-get overlay 'display))
+       (should (equal (substring-no-properties (overlay-get overlay 'before-string)) "|"))))))
