@@ -113,6 +113,11 @@
    ;; データ型名
    `(font-lock-type-face ((t (:foreground ,jidaikobo-pink))))
 
+   ;; Match html-mode when displaying HTML in web-mode.
+   '(web-mode-html-tag-face ((t (:inherit font-lock-function-name-face))))
+   '(web-mode-html-attr-name-face ((t (:inherit font-lock-variable-name-face))))
+   '(web-mode-html-attr-value-face ((t (:inherit font-lock-string-face))))
+
 ;;; ------------------------------------------------------------
 ;;; mode line
    `(mode-line ((t (:foreground "black" :background ,jidaikobo-wheat :box nil))))
