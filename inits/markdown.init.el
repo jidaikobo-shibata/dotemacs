@@ -4,6 +4,7 @@
 ;;; Code:
 
 (require 'cl-lib)
+(require 'quote-colors)
 
 (defvar md-mode-map (make-sparse-keymap)
   "Keymap for `md-mode`.")
@@ -375,16 +376,24 @@ If no region is active, insert the asterisks at the cursor position and place th
     ("^### .+" . 'font-lock-keyword-face)
     ("^#### .+" . 'font-lock-variable-name-face)
     ("^##### .+" . 'font-lock-string-face)
-    ("^###### .+" . 'font-lock-constant-face)
-    (my-md-match-code (0 my-md-code-face t))))
+    ("^###### .+" . 'font-lock-constant-face))
+  "Markdown styling rules applied before quotation colors.")
+
+(defconst my-md-code-keywords '((my-md-match-code (0 my-md-code-face t))))
 
 (defun my-md-configure-font-lock ()
   (if md-mode
       (progn
         (font-lock-add-keywords nil my-md-font-lock-keywords)
+        (unless (derived-mode-p 'text-mode 'mail-mode)
+          (my-enable-quote-colors))
+        (font-lock-add-keywords nil my-md-code-keywords 'append)
         (add-function :override (local 'font-lock-extend-after-change-region-function)
                       #'my-md-refontify-region))
     (font-lock-remove-keywords nil my-md-font-lock-keywords)
+    (font-lock-remove-keywords nil my-md-code-keywords)
+    (unless (derived-mode-p 'text-mode 'mail-mode)
+      (font-lock-remove-keywords nil my-quote-keywords))
     (remove-function (local 'font-lock-extend-after-change-region-function)
                      #'my-md-refontify-region)
     (setq my-md-code-cache nil))

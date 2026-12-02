@@ -6,6 +6,7 @@
 ;;; ------------------------------------------------------------
 ;; 設定ファイル用のメジャーモード
 (require 'generic-x)
+(require 'quote-colors)
 (add-to-list 'auto-mode-alist '("/\\.htaccess\\'" . apache-conf-generic-mode))
 
 ;;; ------------------------------------------------------------
@@ -37,10 +38,9 @@
              (font-lock-add-keywords nil '(("^//.+" . font-lock-comment-face)))
              (font-lock-add-keywords nil '(("^■.+" . font-lock-comment-face)))
              (font-lock-add-keywords nil '(("^●.+" . font-lock-builtin-face)))
-             (font-lock-add-keywords nil '(("^○.+" . font-lock-keyword-face)))
-             (font-lock-add-keywords nil '(("^> .+" . font-lock-keyword-face)))
-             (font-lock-add-keywords nil '(("^>> .+" .font-lock-type-face)))
-             (font-lock-add-keywords nil '(("^>>>.+" . font-lock-string-face)))))
+             (font-lock-add-keywords nil '(("^○.+" . font-lock-keyword-face)))))
+
+(add-hook 'text-mode-hook #'my-enable-quote-colors)
 
 ;;; ------------------------------------------------------------
 ;;; kontiki-mode - ワイアフレームモード
@@ -61,11 +61,7 @@
 ;;; ------------------------------------------------------------
 ;;; mail-mode
 
-(add-hook 'mail-mode-hook
-          #'(lambda()
-             (font-lock-add-keywords nil '(("^> .+" . font-lock-keyword-face)))
-             (font-lock-add-keywords nil '(("^>> .+" .font-lock-type-face)))
-             (font-lock-add-keywords nil '(("^>>>.+" . font-lock-string-face)))))
+(add-hook 'mail-mode-hook #'my-enable-quote-colors)
 
 ;;; ------------------------------------------------------------
 ;;; grep-mode
