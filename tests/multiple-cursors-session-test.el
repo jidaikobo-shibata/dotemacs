@@ -1,0 +1,146 @@
+;;; multiple-cursors-session-test.el --- Cursor session regressions -*- lexical-binding: t; -*-
+(require 'ert)
+(require 'cl-lib)
+(require 'package)
+(package-initialize)
+(add-to-list 'load-path (expand-file-name "../inits" (file-name-directory load-file-name)))
+(require 'multiple-cursors-session)
+
+(defmacro my/mc-session-test-with-cursors (&rest body)
+  `(with-temp-buffer
+     (transient-mark-mode 1)
+     (insert ";; a\n;; b\n;; c\n;; d\n")
+     (goto-char (point-min))
+     (push-mark (+ (point) 2) t t)
+     (mc/mark-all-like-this)
+     (unwind-protect (progn ,@body)
+       (multiple-cursors-mode -1))))
+
+(defun my/mc-session-test-quit ()
+  "Reproduce the actual command hooks for C-g."
+  (let ((this-original-command 'mc/keyboard-quit)
+        (this-command 'mc/keyboard-quit)
+        (mc--list-file-loaded t)
+        (mc/cmds-to-run-for-all '(mc/keyboard-quit)))
+    (run-hooks 'pre-command-hook)
+    (mc/keyboard-quit)
+    (run-hooks 'post-command-hook)))
+
+(defun my/mc-session-test-overlays ()
+  (cl-remove-if-not
+   (lambda (o) (memq (overlay-get o 'type)
+                     '(fake-cursor original-cursor additional-region)))
+   (overlays-in (point-min) (point-max))))
+
+(ert-deftest mc-session-mixed-regions-quit-and-restart ()
+  (my/mc-session-test-with-cursors
+   ;; This state triggered "Marker does not point anywhere" in stock MC.
+   (let ((cursor (car (mc/all-fake-cursors))))
+     (overlay-put cursor 'mark-active nil)
+     (mc/delete-region-overlay cursor))
+   (my/mc-session-test-quit)
+   (should multiple-cursors-mode)
+   (should (= (mc/num-cursors) 4))
+   (should-not mark-active)
+   (should-not (cl-some #'my/mc--cursor-has-selection-p (mc/all-fake-cursors)))
+   (my/mc-session-test-quit)
+   (should-not multiple-cursors-mode)
+   (should-not (my/mc-session-test-overlays))
+   (goto-char (point-min))
+   (push-mark (+ (point) 2) t t)
+   (mc/mark-next-like-this 1)
+   (mc/mark-next-like-this 1)
+   (mc/mark-next-like-this 1)
+   (should (= (mc/num-cursors) 4))
+   (should (equal (sort (mapcar #'overlay-start (mc/all-fake-cursors)) #'<)
+                  '(6 11 16)))))
+
+(ert-deftest mc-session-main-selection-inactive ()
+  (my/mc-session-test-with-cursors
+   (deactivate-mark t)
+   (my/mc-session-test-quit)
+   (should multiple-cursors-mode)
+   (should (= (mc/num-cursors) 4))
+   (should-not (cl-some #'my/mc--cursor-has-selection-p (mc/all-fake-cursors)))
+   (my/mc-session-test-quit)
+   (should-not multiple-cursors-mode)
+   (should-not (my/mc-session-test-overlays))))
+
+(ert-deftest mc-session-no-selection-exits-immediately ()
+  (my/mc-session-test-with-cursors
+   (mc/execute-command-for-all-cursors #'my/mc--clear-selection)
+   (my/mc-session-test-quit)
+   (should-not multiple-cursors-mode)
+   (should-not (my/mc-session-test-overlays))))
+
+(ert-deftest mc-session-stale-overlay-before-selection ()
+  (with-temp-buffer
+    (transient-mark-mode 1)
+    (insert ";; a\n;; b\n;; c\n;; d\n")
+    (goto-char 6)
+    (mc/create-fake-cursor-at-point)
+    (let ((orphan (make-overlay 1 1))
+          (unrelated (make-overlay 1 2)))
+      (overlay-put orphan 'type 'original-cursor)
+      (goto-char 1)
+      (push-mark 3 t t)
+      (mc/mark-next-like-this 1)
+      (should (= (mc/num-cursors) 2))
+      (should (equal (mapcar #'overlay-start (mc/all-fake-cursors)) '(6)))
+      (should-not (overlay-buffer orphan))
+      (should (overlay-buffer unrelated))
+      (multiple-cursors-mode -1))))
+
+(ert-deftest mc-session-interrupted-entry-cleans-overlays ()
+  (with-temp-buffer
+    (insert ";; a\n;; b\n")
+    (let ((unrelated (make-overlay 1 2)))
+      (should-error
+       (my/mc--clean-session-entry
+        (lambda ()
+          (mc/create-fake-cursor-at-point)
+          (overlay-put (make-overlay 1 1) 'type 'original-cursor)
+          (error "Simulated interruption"))))
+      (should-not (my/mc-session-test-overlays))
+      (should (overlay-buffer unrelated)))))
+
+(ert-deftest mc-session-replay-abort-cleans-overlays ()
+  (my/mc-session-test-with-cursors
+   (should-error
+    (my/mc--cleanup-after-replay
+     (lambda ()
+       (let ((mc--executing-command-for-fake-cursor t))
+         (multiple-cursors-mode -1)
+         (mc/create-fake-cursor-at-point)
+         (overlay-put (make-overlay 1 1) 'type 'original-cursor)
+         (error "Simulated replay failure")))))
+   (should-not (my/mc-session-test-overlays))))
+
+(ert-deftest mc-session-repeated-edit-via-command-loop ()
+  (require 'smartrep)
+  (with-temp-buffer
+    (save-window-excursion
+      (switch-to-buffer (current-buffer))
+      (transient-mark-mode 1)
+      (let ((map (make-sparse-keymap))
+            (mc--list-file-loaded t))
+        (smartrep-define-key map "C-t"
+          '(("n" . 'mc/mark-next-like-this)
+            ("*" . 'mc/mark-all-like-this)))
+        (use-local-map map)
+        (insert ";; a\n;; b\n;; c\n;; d\n")
+        (goto-char 2)
+        (execute-kbd-macro (vconcat (kbd "C-t n n n") [?あ] (kbd "C-g")))
+        (should-not multiple-cursors-mode)
+        (should-not (my/mc-session-test-overlays))
+        (should (equal (buffer-string) ";あ; a\n;あ; b\n;あ; c\n;あ; d\n"))
+        (goto-char 1)
+        (push-mark 4 t t)
+        (execute-kbd-macro (kbd "C-t n n n C-g"))
+        (should multiple-cursors-mode)
+        (should (= (mc/num-cursors) 4))
+        (should (equal (sort (mapcar #'overlay-start (mc/all-fake-cursors)) #'<)
+                       '(7 13 19)))
+        (execute-kbd-macro (kbd "C-g"))
+        (should-not multiple-cursors-mode)
+        (should-not (my/mc-session-test-overlays))))))

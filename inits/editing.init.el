@@ -172,6 +172,7 @@ Otherwise indent left by one tab stop, as before."
 
 (when my/multiple-cursors-available
   (require 'multiple-cursors-display)
+  (require 'multiple-cursors-session)
   (define-key mc/keymap (kbd "<return>")
     (lambda () (interactive) (insert (char-to-string 10))))
 
