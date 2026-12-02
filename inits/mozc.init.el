@@ -234,7 +234,8 @@ The filtering is active only while `y-or-n-p' uses `read-key'."
   "Make `delete-selection-mode` work in mozc-mode.  ORIG-FUN, ARGS."
   (let* ((event (nth 0 args))
          (event-type (and event (event-basic-type event))))
-    (if (and (use-region-p)
+    (if (and (not (bound-and-true-p multiple-cursors-mode))
+             (use-region-p)
              event
              (not (or (member event-type '(left right up down henkan hiragana hiragana-katakana
                                                  kana higagana
@@ -276,6 +277,10 @@ the same control keys as Emacs.  Leave other display backends untouched."
 
 ;;; ------------------------------------------------------------
 ;;; provides
+
+(with-eval-after-load 'multiple-cursors
+  (with-eval-after-load 'mozc
+    (require 'mozc-multiple-cursors)))
 
 (provide 'mozc.init)
 

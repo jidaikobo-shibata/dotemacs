@@ -25,6 +25,9 @@
   (let ((mark-active nil))
     (undo)))
 
+(with-eval-after-load 'multiple-cursors
+  (add-to-list 'mc--default-cmds-to-run-once 'my-undo-ignore-region))
+
 (defun my/revert-buffer-safe ()
   "Revert buffer safely.
 Ask for confirmation only when current buffer has unsaved changes."
