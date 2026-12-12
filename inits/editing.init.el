@@ -595,7 +595,7 @@ lines."
 
 ;;; ------------------------------------------------------------
 ;;; 釣り合いのとれる括弧のハイライト
-;; 少々大袈裟だけれど、括弧同士のハイライトがカーソルの邪魔なのでアンダーラインにする
+;; Mozcの入力中の下線と区別できるよう、対応する式には波線を引く
 (defun my-force-paren-view-settings ()
   "Settings for my-force-paren-view-mode."
   (show-paren-mode 1)
@@ -603,7 +603,7 @@ lines."
   (setq show-paren-style 'expression)
   (set-face-attribute 'show-paren-match nil
                       :background 'unspecified :foreground 'unspecified
-                      :underline t)
+                      :underline '(:style wave))
   (set-face-attribute 'show-paren-mismatch nil
                       :background 'unspecified :foreground 'unspecified
                       :strike-through t :weight 'extra-bold))
