@@ -214,66 +214,83 @@ Ask for confirmation only when current buffer has unsaved changes."
 ;;; ------------------------------------------------------------
 ;;; 対応する括弧を選択
 
-(defun select-enclosing-parens ()
-  "Select the text between the current position and its matching parenthesis.
-If the cursor is after a closing parenthesis, select the enclosing pair."
-  (interactive)
-  (let ((start (point)))
-    (cond
-     ;; キャレットが閉じ括弧の直後にある場合
-     ((and (not (bobp)) ; バッファの先頭でない
-           (member (char-before) '(?\) ?\] ?\}))) ; 直前が閉じ括弧
-      (ignore-errors
-        (mark-sexp -1))           ; 対応する開き括弧を選択
-      (exchange-point-and-mark))  ; 範囲を確定
-     ;; 通常の括弧選択（カーソル位置から始める場合）
-     ((ignore-errors (mark-sexp 1) t)
-      (exchange-point-and-mark))
-     ;; 対応する括弧が見つからない場合
-     (t
-      (goto-char start)
-      (message "No matching parenthesis found")))))
+(defconst my-selection-bracket-pairs
+  '((?\( . ?\)) (?\[ . ?\]) (?\{ . ?\})
+    (?（ . ?）) (?［ . ?］) (?｛ . ?｝) (?「 . ?」) (?『 . ?』)
+    (?【 . ?】) (?〈 . ?〉) (?《 . ?》) (?〔 . ?〕) (?〖 . ?〗)
+    (?〘 . ?〙) (?〚 . ?〛) (?＜ . ?＞) (?｟ . ?｠) (?｢ . ?｣))
+  "Bracket pairs recognized by the selection command.")
+
+(defun my-selection-delimiters-p (opening closing)
+  "Return non-nil if OPENING and CLOSING form a supported pair."
+  (and closing
+       (or (eq (cdr (assq opening my-selection-bracket-pairs)) closing)
+           (and (eq opening closing) (memq opening '(?\" ?\' ?\`))))))
+
+(defun my-selection-bracket-region ()
+  "Return the bracket region around or adjacent to point, or nil."
+  (let ((table (copy-syntax-table (syntax-table)))
+        (position (point))
+        (parse-sexp-ignore-comments t))
+    (dolist (pair my-selection-bracket-pairs)
+      (modify-syntax-entry (car pair) (string ?\( (cdr pair)) table)
+      (modify-syntax-entry (cdr pair) (string ?\) (car pair)) table))
+    (with-syntax-table table
+      (save-excursion
+        (let* ((state (parse-partial-sexp (point-min) position))
+               (outside-open (and (assq (char-after position)
+                                        my-selection-bracket-pairs)
+                                  position))
+               (outside-close (and (rassq (char-before position)
+                                          my-selection-bracket-pairs)
+                                   position))
+               (opening (unless (nth 8 state)
+                          (or outside-open
+                              (and outside-close
+                                   (ignore-errors (scan-sexps position -1)))
+                              (nth 1 state))))
+               (closing (and opening (ignore-errors (scan-sexps opening 1))))
+               (expected (and opening
+                              (cdr (assq (char-after opening)
+                                         my-selection-bracket-pairs)))))
+          (when (and expected closing (eq expected (char-before closing))
+                     (<= opening position closing))
+            (if (or (= position opening) (= position closing))
+                (cons opening closing)
+              (cons (1+ opening) (1- closing)))))))))
 
 (defun adjust-selection-based-on-context ()
-  "Adjust selection or create a selection based on context.
-1. If a region is already selected, narrow or expand the selection.
-2. If no region is selected, select enclosing parentheses or select quotes."
+  "Select a bracket pair or its contents, or adjust the active region.
+At the outside edge of a pair, include the brackets.  Inside a
+pair, select its contents.  With a region active, toggle adjacent
+delimiters.  Fall back to quote selection when no pair is found."
   (interactive)
   (if (use-region-p)
-      ;; 選択範囲がある場合
       (let ((start (region-beginning))
             (end (region-end)))
         (cond
-         ;; 両端が括弧または引用符の場合に範囲を狭める
-         ((and (member (char-after start) '(?\( ?\[ ?\{ ?\" ?\' ?\`))
-               (member (char-before end) '(?\) ?\] ?\} ?\" ?\' ?\`)))
-          (goto-char (1+ start)) ; 範囲を狭める
+         ((and (<= (+ start 2) end)
+               (my-selection-delimiters-p (char-after start) (char-before end)))
+          (goto-char (1+ start))
           (set-mark (1- end)))
-         ;; 両端の外側が括弧または引用符の場合に範囲を拡大する
-         ((and (not (bobp)) (not (eobp))
-               (member (char-before start) '(?\( ?\[ ?\{ ?\" ?\' ?\`))
-               (member (char-after end) '(?\) ?\] ?\} ?\" ?\' ?\`)))
-          (goto-char (1- start)) ; 範囲を拡大する
+         ((and (< (point-min) start) (< end (point-max))
+               (my-selection-delimiters-p (char-before start) (char-after end)))
+          (goto-char (1- start))
           (set-mark (1+ end)))
          (t
           (message "Selection does not match enclosing brackets or quotes"))))
-    ;; 選択範囲がない場合
-    (cond
-     ;; キャレットの前後が括弧の場合、括弧を選択
-     ((or (and (not (bobp))
-               (member (char-before) '(?\) ?\] ?\} ?\( ?\[ ?\{)))
-          (and (not (eobp))
-               (member (char-after) '(?\) ?\] ?\} ?\( ?\[ ?\{))))
-      (select-enclosing-parens))
-     ;; 引用符を後方に検索して選択
-     ((re-search-backward "[\"'`]" nil t)
-      (let ((quote-char (char-after (point))))
-        (set-mark (point))
-        (forward-char)
-        (search-forward (char-to-string quote-char))))
-     ;; 何もしない
-     (t
-      (message "No brackets or quotes found")))))
+    (let ((region (my-selection-bracket-region)))
+      (cond
+       (region
+        (goto-char (car region))
+        (push-mark (cdr region) t t))
+       ((re-search-backward "[\"'`]" nil t)
+        (let ((quote-char (char-after (point))))
+          (set-mark (point))
+          (forward-char)
+          (search-forward (char-to-string quote-char))))
+       (t
+        (message "No brackets or quotes found"))))))
 
 (global-set-key (kbd "C-s-a") 'adjust-selection-based-on-context)
 
