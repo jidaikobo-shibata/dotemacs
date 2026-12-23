@@ -22,7 +22,7 @@
     (should-not (my-md-test-face "escaped"))
     (dolist (text '("a `" "inner" "[x]"))
       (should (eq (my-md-test-face text) 'my-md-inline-code-face)))
-    (should (eq (my-md-test-face "outer") 'font-lock-warning-face))))
+    (should (eq (my-md-test-face "outer") 'my-md-strong-face))))
 
 (ert-deftest my-md-fence-boundaries ()
   (dolist (fence '("  ~~~~" "````"))

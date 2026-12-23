@@ -360,15 +360,19 @@ If no region is active, insert the asterisks at the cursor position and place th
 
 ;; カラーリング
 
+(defface my-md-strong-face
+  '((t :foreground "#e65a9b" :weight bold))
+  "Strong inline emphasis in Markdown.")
+
 (defface my-strong-heading-face
-  '((t :foreground "orange red" :weight bold))
+  '((t :foreground "#ff6840" :weight bold))
   "Face for strong headings in md-mode.")
 
 (defconst my-md-font-lock-keywords
   '(("^[ \t]*[-=]\\{3,\\}$" . 'font-lock-comment-face)
     ("\\[\\([^]]+\\)\\](\\([^)]*\\))" . 'font-lock-type-face)
-    ("\\*\\*\\*\\(.*?\\)\\*\\*\\*" . 'font-lock-warning-face)
-    ("\\*\\*\\(.*?\\)\\*\\*" . 'font-lock-warning-face)
+    ("\\*\\*\\*\\(.*?\\)\\*\\*\\*" . 'my-md-strong-face)
+    ("\\*\\*\\(.*?\\)\\*\\*" . 'my-md-strong-face)
     ("\\*\\(.*?\\)\\*" . 'font-lock-variable-name-face)
     ("^[ \t]*[-+*] " . 'font-lock-builtin-face)
     ("^# .+" . 'font-lock-function-name-face)
