@@ -259,11 +259,36 @@ Ask for confirmation only when current buffer has unsaved changes."
                 (cons opening closing)
               (cons (1+ opening) (1- closing)))))))))
 
+(defun my-selection-quote-region ()
+  "Return the bounds of the quoted string containing point."
+  (let* ((position (point))
+         (state (save-excursion (syntax-ppss position)))
+         (opening (and (nth 3 state) (nth 8 state)))
+         (quote-char (and opening (char-after opening)))
+         (closing (and (memq quote-char '(?\" ?\' ?`))
+                       (ignore-errors (scan-sexps opening 1)))))
+    (when (and closing (< position closing)
+               (eq quote-char (char-before closing)))
+      (cons opening closing))))
+
+(defun my-selection-text-quote-region ()
+  "Return the bounds of the paired quotes around point on this line."
+  (let ((position (point))
+        (limit (line-end-position)))
+    (save-excursion
+      (beginning-of-line)
+      (catch 'found
+        (while (re-search-forward
+                "\\(?:\"\\(?:[^\"\\\\\n]\\|\\\\.\\)*\"\\|'\\(?:[^'\\\\\n]\\|\\\\.\\)*'\\|`\\(?:[^`\\\\\n]\\|\\\\.\\)*`\\)"
+                limit t)
+          (when (<= (match-beginning 0) position (match-end 0))
+            (throw 'found (cons (match-beginning 0) (match-end 0)))))))))
+
 (defun adjust-selection-based-on-context ()
   "Select a bracket pair or its contents, or adjust the active region.
 At the outside edge of a pair, include the brackets.  Inside a
 pair, select its contents.  With a region active, toggle adjacent
-delimiters.  Fall back to quote selection when no pair is found."
+delimiters.  Inside a quoted string, include its quotes."
   (interactive)
   (if (use-region-p)
       (let ((start (region-beginning))
@@ -279,18 +304,15 @@ delimiters.  Fall back to quote selection when no pair is found."
           (set-mark (1+ end)))
          (t
           (message "Selection does not match enclosing brackets or quotes"))))
-    (let ((region (my-selection-bracket-region)))
-      (cond
-       (region
-        (goto-char (car region))
-        (push-mark (cdr region) t t))
-       ((re-search-backward "[\"'`]" nil t)
-        (let ((quote-char (char-after (point))))
-          (set-mark (point))
-          (forward-char)
-          (search-forward (char-to-string quote-char))))
-       (t
-        (message "No brackets or quotes found"))))))
+    (let ((region (or (my-selection-quote-region)
+                      (unless (derived-mode-p 'prog-mode)
+                        (my-selection-text-quote-region))
+                      (my-selection-bracket-region))))
+      (if region
+          (progn
+            (goto-char (car region))
+            (push-mark (cdr region) t t))
+        (message "No brackets or quotes found")))))
 
 (global-set-key (kbd "C-s-a") 'adjust-selection-based-on-context)
 
