@@ -89,6 +89,29 @@
         (delete-process process))
       (mapc #'kill-buffer buffers))))
 
+(ert-deftest anything-startup-connected-tramp-home-candidates ()
+  (require 'tramp)
+  (let* ((directory "/ssh:example:/work/")
+         (home "/scp:user@other:~/")
+         (buffer (generate-new-buffer "dired-test"))
+         (connections (mapcar #'tramp-dissect-file-name
+                              '("/ssh:example:" "/scp:user@other:" "/ssh:offline:"))))
+    (unwind-protect
+        (cl-letf (((symbol-function 'my/anything-dired-candidates)
+                   (lambda (_) (list (cons directory buffer))))
+                  ((symbol-function 'tramp-list-connections)
+                   (lambda () connections))
+                  ((symbol-function 'my/anything-tramp-connected-p)
+                   (lambda (connection) (memq connection (butlast connections))))
+                  ((symbol-function 'dired) #'identity)
+                  ((symbol-function 'switch-to-buffer) #'identity))
+          (should (equal (my/anything-connected-tramp-dired-candidates)
+                         (list (cons directory buffer)
+                               (cons (concat home "  [Open Dired]") home))))
+          (should (equal (my/anything-open-connected-tramp-dired home) home))
+          (should (eq (my/anything-open-connected-tramp-dired buffer) buffer)))
+      (kill-buffer buffer))))
+
 (ert-deftest anything-startup-local-candidate-sources ()
   ;; Exercise local sources without reading real SSH/FTP files or connecting.
   (cl-letf (((symbol-function 'insert-file-contents)

@@ -181,13 +181,17 @@
 ;;; ------------------------------------------------------------
 ;;; diredを情報源
 
+(defun my/anything-tramp-connected-p (connection)
+  "Check CONNECTION using local TRAMP process state only."
+  (let ((process (tramp-get-connection-process connection)))
+    (and (process-live-p process)
+         (tramp-get-connection-property process "connected"))))
+
 (defun my/anything-dired-tramp-connected-p (directory)
   "Check DIRECTORY's TRAMP connection using local process state only."
-  (when (and (featurep 'tramp) (tramp-tramp-file-p directory))
-    (let ((process (tramp-get-connection-process
-                    (tramp-dissect-file-name directory))))
-      (and (process-live-p process)
-           (tramp-get-connection-property process "connected")))))
+  (and (featurep 'tramp)
+       (tramp-tramp-file-p directory)
+       (my/anything-tramp-connected-p (tramp-dissect-file-name directory))))
 
 (defun my/anything-dired-candidates (&optional connected)
   "List Dired buffers in recent order, selecting by TRAMP connection state."
@@ -201,10 +205,36 @@
                default-directory))
            when directory collect (cons directory buffer)))
 
+(defun my/anything-tramp-home (connection)
+  "Return the remote home path for CONNECTION without visiting it."
+  (let ((tramp-show-ad-hoc-proxies t))
+    (tramp-make-tramp-file-name connection "~/")))
+
+(defun my/anything-connected-tramp-dired-candidates ()
+  "List connected Dired buffers, followed by homes for other live connections."
+  (when (featurep 'tramp)
+    (let* ((buffers (my/anything-dired-candidates t))
+           (open-homes (mapcar (lambda (candidate)
+                                 (my/anything-tramp-home
+                                  (tramp-dissect-file-name (car candidate))))
+                               buffers)))
+      (append buffers
+              (cl-loop for connection in (tramp-list-connections)
+                       for home = (when (my/anything-tramp-connected-p connection)
+                                    (my/anything-tramp-home connection))
+                       when (and home (not (member home open-homes)))
+                       collect (cons (concat home "  [Open Dired]") home))))))
+
+(defun my/anything-open-connected-tramp-dired (target)
+  "Switch to Dired buffer TARGET or open the directory TARGET."
+  (if (bufferp target)
+      (switch-to-buffer target)
+    (dired target)))
+
 (defvar anything-c-source-my-connected-tramp-dired-buffer
   '((name . "Connected TRAMP Dired")
-    (candidates . (lambda () (my/anything-dired-candidates t)))
-    (action . (("Switch to Dired Buffer" . switch-to-buffer)))))
+    (candidates . my/anything-connected-tramp-dired-candidates)
+    (action . (("Open Dired" . my/anything-open-connected-tramp-dired)))))
 
 (defvar anything-c-source-my-dired-buffer
   '((name . "Dired Buffers")
