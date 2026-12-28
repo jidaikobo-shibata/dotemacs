@@ -181,17 +181,34 @@
 ;;; ------------------------------------------------------------
 ;;; diredを情報源
 
+(defun my/anything-dired-tramp-connected-p (directory)
+  "Check DIRECTORY's TRAMP connection using local process state only."
+  (when (and (featurep 'tramp) (tramp-tramp-file-p directory))
+    (let ((process (tramp-get-connection-process
+                    (tramp-dissect-file-name directory))))
+      (and (process-live-p process)
+           (tramp-get-connection-property process "connected")))))
+
+(defun my/anything-dired-candidates (&optional connected)
+  "List Dired buffers in recent order, selecting by TRAMP connection state."
+  (cl-loop for buffer in (buffer-list)
+           for directory =
+           (with-current-buffer buffer
+             (when (and (derived-mode-p 'dired-mode)
+                        (eq (not connected)
+                            (not (my/anything-dired-tramp-connected-p
+                                  default-directory))))
+               default-directory))
+           when directory collect (cons directory buffer)))
+
+(defvar anything-c-source-my-connected-tramp-dired-buffer
+  '((name . "Connected TRAMP Dired")
+    (candidates . (lambda () (my/anything-dired-candidates t)))
+    (action . (("Switch to Dired Buffer" . switch-to-buffer)))))
+
 (defvar anything-c-source-my-dired-buffer
   '((name . "Dired Buffers")
-    (candidates . (lambda ()
-                    (mapcar (lambda (buf)
-                              (with-current-buffer buf
-                                (cons (or (expand-file-name default-directory) (buffer-name buf)) buf)))
-                            (cl-remove-if-not
-                             (lambda (buf)
-                               (with-current-buffer buf
-                                 (eq major-mode 'dired-mode)))
-                             (buffer-list)))))
+    (candidates . my/anything-dired-candidates)
     (action . (("Switch to Dired Buffer" . switch-to-buffer)))))
 
 ;;; ------------------------------------------------------------
@@ -200,6 +217,7 @@
 (add-to-list 'my/anything-sources
              (if my/foeb-available 'foeb/anything-c-source-buffers
                'anything-c-source-buffers-list) t)
+(add-to-list 'my/anything-sources 'anything-c-source-my-connected-tramp-dired-buffer)
 (add-to-list 'my/anything-sources 'anything-c-source-my-dired-buffer t)
 (add-to-list 'my/anything-sources 'anything-c-source-bookmarks t)
 (add-to-list 'my/anything-sources 'anything-c-source-my-hosts t)

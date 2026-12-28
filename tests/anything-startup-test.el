@@ -31,7 +31,8 @@
 
 (ert-deftest anything-startup-launcher-and-keybindings ()
   (should (equal my/anything-sources
-                 '(foeb/anything-c-source-buffers
+                 '(anything-c-source-my-connected-tramp-dired-buffer
+                   foeb/anything-c-source-buffers
                    anything-c-source-my-dired-buffer
                    anything-c-source-bookmarks
                    anything-c-source-my-hosts
@@ -52,6 +53,41 @@
                (should (equal buffer "*my-anything-launcher*"))
                'opened)))
     (should (eq (my-anything-launcher) 'opened))))
+
+(ert-deftest anything-startup-connected-tramp-dired-candidates ()
+  (require 'tramp)
+  (let* ((paths '("/ssh:example:/new/" "/ssh:offline:/dir/"
+                  "/ssh:example:/old/" "/tmp/"))
+         (buffers (mapcar (lambda (_) (generate-new-buffer "dired-test")) paths))
+         (process (make-pipe-process :name "anything-tramp-test" :noquery t)))
+    (unwind-protect
+        (progn
+          (cl-mapc (lambda (buffer path)
+                     (with-current-buffer buffer
+                       (setq major-mode 'dired-mode
+                             default-directory path)))
+                   buffers paths)
+          (cl-letf (((symbol-function 'buffer-list) (lambda (&rest _) buffers))
+                    ((symbol-function 'tramp-get-connection-process)
+                     (lambda (connection)
+                       (when (equal (tramp-file-name-host connection) "example")
+                         process)))
+                    ((symbol-function 'tramp-get-connection-property)
+                     (lambda (key property &optional _)
+                       (and (eq key process) (equal property "connected")))))
+            (should (equal (my/anything-dired-candidates t)
+                           (list (cons (nth 0 paths) (nth 0 buffers))
+                                 (cons (nth 2 paths) (nth 2 buffers)))))
+            (should (equal (my/anything-dired-candidates)
+                           (list (cons (nth 1 paths) (nth 1 buffers))
+                                 (cons (nth 3 paths) (nth 3 buffers)))))
+            (delete-process process)
+            (should-not (my/anything-dired-candidates t))
+            (should (equal (my/anything-dired-candidates)
+                           (cl-mapcar #'cons paths buffers)))))
+      (when (process-live-p process)
+        (delete-process process))
+      (mapc #'kill-buffer buffers))))
 
 (ert-deftest anything-startup-local-candidate-sources ()
   ;; Exercise local sources without reading real SSH/FTP files or connecting.
